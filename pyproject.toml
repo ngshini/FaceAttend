@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.scripts]
-face-attendance = "face_attendance.cli:main"
+face-attendance = "face_attendance.gui:main"
+face-attendance-cli = "face_attendance.cli:main"
 face-attendance-train = "face_attendance.vision.training:train"
 face-attendance-evaluate = "face_attendance.vision.evaluation:cli_main"
 face-attendance-experiments = "face_attendance.services.experiments:cli_main"

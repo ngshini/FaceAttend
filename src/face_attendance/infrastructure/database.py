@@ -24,6 +24,15 @@ def get_connection():
         return None
 
 
+def check_database_connection():
+    """Kiểm tra database có thể kết nối mà không thay đổi dữ liệu."""
+    conn = get_connection()
+    if not conn:
+        return False
+    conn.close()
+    return True
+
+
 def init_database():
     """
     Tao database va 2 bang (students, attendance) neu chua ton tai.

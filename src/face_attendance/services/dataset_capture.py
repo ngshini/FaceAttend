@@ -23,6 +23,55 @@ from face_attendance.infrastructure.database import add_student, delete_student
 from face_attendance.vision.preprocessing import FacePreprocessor, PreprocessingConfig
 
 
+def validate_student_data(student_code, full_name, class_name):
+    """Chuẩn hóa và kiểm tra dữ liệu trước khi ghi database."""
+    student_code = student_code.strip()
+    full_name = " ".join(full_name.split())
+    class_name = class_name.strip()
+
+    if not student_code:
+        raise ValueError("Mã số sinh viên không được để trống.")
+    if not full_name:
+        raise ValueError("Họ tên không được để trống.")
+    if not class_name:
+        raise ValueError("Lớp không được để trống.")
+    if len(student_code) > 20:
+        raise ValueError("Mã số sinh viên tối đa 20 ký tự.")
+    if len(full_name) > 100:
+        raise ValueError("Họ tên tối đa 100 ký tự.")
+    if len(class_name) > 50:
+        raise ValueError("Tên lớp tối đa 50 ký tự.")
+    return student_code, full_name, class_name
+
+
+def begin_student_registration(student_code, full_name, class_name):
+    """Tạo bản ghi sinh viên trước khi phiên chụp bắt đầu."""
+    student_code, full_name, class_name = validate_student_data(
+        student_code, full_name, class_name
+    )
+    student_id = add_student(student_code, full_name, class_name)
+    if student_id is None:
+        raise RuntimeError(
+            "Không thể thêm sinh viên. Hãy kiểm tra MySQL hoặc mã sinh viên bị trùng."
+        )
+    return {
+        "student_id": student_id,
+        "student_code": student_code,
+        "full_name": full_name,
+        "class_name": class_name,
+    }
+
+
+def rollback_student_registration(student_id):
+    """Xóa bản ghi và ảnh khi phiên đăng ký bị hủy hoặc không đủ dữ liệu."""
+    delete_student(student_id)
+    removed = 0
+    for image_path in DATASET_DIR.glob(f"User.{student_id}.*"):
+        image_path.unlink()
+        removed += 1
+    return removed
+
+
 def collect_face_samples(student_id, student_code, full_name):
     """
     Mo camera va thu thap FACE_SAMPLES_PER_PERSON anh khuon mat.
@@ -107,6 +156,31 @@ def collect_face_samples(student_id, student_code, full_name):
     return count
 
 
+def register_student(student_code, full_name, class_name):
+    """Đăng ký sinh viên từ dữ liệu truyền vào, dùng chung cho GUI và CLI."""
+    registration = begin_student_registration(student_code, full_name, class_name)
+    student_id = registration["student_id"]
+    student_code = registration["student_code"]
+    full_name = registration["full_name"]
+    class_name = registration["class_name"]
+
+    sample_count = collect_face_samples(student_id, student_code, full_name)
+    minimum_samples = max(10, FACE_SAMPLES_PER_PERSON // 3)
+    if sample_count < minimum_samples:
+        rollback_student_registration(student_id)
+        raise RuntimeError(
+            f"Chỉ thu được {sample_count}/{minimum_samples} ảnh đạt chất lượng. "
+            "Đăng ký đã được hủy."
+        )
+    return {
+        "student_id": student_id,
+        "student_code": student_code,
+        "full_name": full_name,
+        "class_name": class_name,
+        "sample_count": sample_count,
+    }
+
+
 def register_new_student():
     """Luong dang ky 1 sinh vien moi: nhap thong tin -> luu DB -> chup anh mau."""
     print("\n===== DANG KY SINH VIEN MOI =====")
@@ -114,20 +188,15 @@ def register_new_student():
     full_name = input("Nhap ho ten: ").strip()
     class_name = input("Nhap lop: ").strip()
 
-    student_id = add_student(student_code, full_name, class_name)
-    if student_id is None:
-        print("[LOI] Dang ky that bai (co the trung ma so sinh vien). Vui long thu lai.")
+    try:
+        result = register_student(student_code, full_name, class_name)
+    except (ValueError, RuntimeError) as exc:
+        print(f"[LOI] {exc}")
         return
-
-    sample_count = collect_face_samples(student_id, student_code, full_name)
-    if sample_count < max(10, FACE_SAMPLES_PER_PERSON // 3):
-        delete_student(student_id)
-        for filename in os.listdir(DATASET_DIR):
-            if filename.startswith(f"User.{student_id}."):
-                os.remove(os.path.join(DATASET_DIR, filename))
-        print("[LOI] Khong du anh dat chat luong. Da huy ban dang ky de tranh du lieu rac.")
-        return
-    print("[OK] Dang ky thanh cong! Hay chon chuc nang huan luyen lai mo hinh.")
+    print(
+        f"[OK] Dang ky {result['full_name']} voi {result['sample_count']} anh. "
+        "Hay chon chuc nang huan luyen lai mo hinh."
+    )
 
 
 if __name__ == "__main__":

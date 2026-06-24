@@ -34,7 +34,7 @@ from face_attendance.vision.recognition import (
 )
 
 
-def _build_orb_index(preprocessor):
+def _build_orb_index(preprocessor, allowed_student_ids=None):
     index = ORBReferenceIndex(
         nfeatures=ORB_NFEATURES,
         ratio_threshold=ORB_RATIO_THRESHOLD,
@@ -47,9 +47,12 @@ def _build_orb_index(preprocessor):
         parts = filename.split(".")
         if len(parts) < 4 or not parts[1].isdigit():
             continue
+        student_id = int(parts[1])
+        if allowed_student_ids is not None and student_id not in allowed_student_ids:
+            continue
         image = cv2.imread(os.path.join(DATASET_DIR, filename), cv2.IMREAD_GRAYSCALE)
         if image is not None:
-            index.add_reference(int(parts[1]), preprocessor.process(image))
+            index.add_reference(student_id, preprocessor.process(image))
     return index
 
 
@@ -71,8 +74,6 @@ def run_recognition():
         maximum_brightness=MAX_FACE_BRIGHTNESS,
         minimum_sharpness=MIN_FACE_SHARPNESS,
     ))
-    orb_index = _build_orb_index(preprocessor)
-
     font = cv2.FONT_HERSHEY_SIMPLEX
     cam = cv2.VideoCapture(CAMERA_SOURCE)
     if not cam.isOpened():
@@ -87,6 +88,7 @@ def run_recognition():
 
     # Cache thong tin sinh vien de khong phai truy van DB lien tuc moi frame
     students_cache = {s["id"]: s for s in get_all_students()}
+    orb_index = _build_orb_index(preprocessor, set(students_cache))
     # Ghi nho nhung id da diem danh thanh cong trong phien chay nay,
     # de khong hien thong bao "Diem danh thanh cong" lap lai moi frame
     already_marked_this_session = set()
@@ -166,7 +168,11 @@ def run_recognition():
                     label = "Khong xac dinh (chua co trong DB)"
                     color = (0, 0, 255)
             else:
-                label = quality.reason if not quality.accepted else "Khong nhan dien duoc"
+                label = (
+                    quality.reason
+                    if not quality.accepted
+                    else f"Khong nhan dien - LBPH distance {distance:.1f}"
+                )
                 color = (0, 0, 255)
 
             # Ve nen den mo phia sau chu de de doc hon

@@ -12,6 +12,7 @@ from face_attendance.vision.evaluation import (
     parse_student_id,
     split_samples_by_person,
 )
+from face_attendance.vision.training import get_images_and_labels
 
 
 def test_parse_student_id_reads_dataset_convention():
@@ -111,3 +112,15 @@ def test_load_faces_skips_unreadable_files(tmp_path):
     faces, labels = load_faces([missing], FacePreprocessor())
     assert faces == []
     assert labels == []
+
+
+def test_training_loader_can_filter_orphan_student_ids(tmp_path):
+    for student_id in (1, 2):
+        image = np.full((80, 80), 80 + student_id * 40, dtype=np.uint8)
+        cv2.circle(image, (40, 40), 20, 220, -1)
+        cv2.imwrite(str(tmp_path / f"User.{student_id}.1.jpg"), image)
+
+    faces, labels = get_images_and_labels(tmp_path, allowed_student_ids={2})
+
+    assert len(faces) == 1
+    assert labels == [2]

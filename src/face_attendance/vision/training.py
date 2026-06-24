@@ -19,7 +19,7 @@ from face_attendance.config import (
 from face_attendance.vision.preprocessing import FacePreprocessor, PreprocessingConfig
 
 
-def get_images_and_labels(dataset_path):
+def get_images_and_labels(dataset_path, allowed_student_ids=None):
     """
     Duyet qua tat ca file trong data/faces/, voi quy uoc ten file
     'User.<student_id>.<so_thu_tu>.jpg':
@@ -51,6 +51,8 @@ def get_images_and_labels(dataset_path):
         except (IndexError, ValueError):
             print(f"[CANH BAO] Bo qua file ten khong dung quy uoc: {filename}")
             continue
+        if allowed_student_ids is not None and student_id not in allowed_student_ids:
+            continue
 
         # Anh trong data/faces da la vung mat duoc cat khi dang ky.
         # Phat hien lai bang Haar o day lam mat nhieu anh hop le.
@@ -60,12 +62,12 @@ def get_images_and_labels(dataset_path):
     return face_samples, ids
 
 
-def train():
+def train(allowed_student_ids=None):
     """Huan luyen LBPH tu data/faces va luu model vao data/models."""
     os.makedirs(TRAINER_DIR, exist_ok=True)
 
     print("[INFO] Dang doc du lieu anh va huan luyen mo hinh, vui long doi...")
-    faces, ids = get_images_and_labels(DATASET_DIR)
+    faces, ids = get_images_and_labels(DATASET_DIR, allowed_student_ids)
 
     if len(faces) == 0:
         print("[LOI] Khong tim thay du lieu khuon mat trong data/faces/. "

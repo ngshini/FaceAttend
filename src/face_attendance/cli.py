@@ -42,7 +42,8 @@ def main():
         elif choice == "2":
             register_new_student()
         elif choice == "3":
-            train()
+            student_ids = {student["id"] for student in get_all_students()}
+            train(student_ids)
         elif choice == "4":
             run_recognition()
         elif choice == "5":

@@ -39,7 +39,7 @@ CAMERA_SOURCE = int(_camera_source) if _camera_source.isdigit() else _camera_sou
 # Vi du dung dien thoai: CAMERA_SOURCE = "http://192.168.1.5:8080/video"
 
 FACE_SAMPLES_PER_PERSON = 60     # So anh mau thu thap cho moi nguoi
-CONFIDENCE_THRESHOLD = 40        # Chon tu khao sat threshold tren tap test
+CONFIDENCE_THRESHOLD = 80        # Camera truc tiep bien thien hon anh cung phien test
                                   # (LBPH tra ve confidence la khoang cach, < threshold moi nhan la khop)
 MIN_FACE_SIZE = (80, 80)         # Kich thuoc khuon mat nho nhat de nhan dien (px)
 
