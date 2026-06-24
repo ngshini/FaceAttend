@@ -1,0 +1,22 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.DS_Store
+.env
+artifacts/experiments/*
+!artifacts/experiments/.gitkeep
+
+# Du lieu sinh trac hoc va du lieu ca nhan - khong dua len repository cong khai
+data/faces/*
+!data/faces/.gitkeep
+data/models/*
+!data/models/.gitkeep
+data/exports/*
+!data/exports/.gitkeep
+
+# Tai lieu mon hoc cua giang vien/nha xuat ban
+course_materials/*
+!course_materials/.gitkeep
