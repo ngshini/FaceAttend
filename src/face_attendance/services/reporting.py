@@ -5,7 +5,7 @@
 # =========================================================
 
 import os
-from datetime import date
+from datetime import date, datetime
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from openpyxl.utils import get_column_letter
@@ -22,6 +22,26 @@ HEADER_FONT = Font(bold=True, color="FFFFFF", size=11)
 TITLE_FONT = Font(bold=True, size=14)
 THIN_BORDER = Border(*[Side(style="thin", color="B7B7B7")] * 4)
 CENTER = Alignment(horizontal="center", vertical="center")
+
+DAILY_HEADERS = [
+    "STT",
+    "MSSV",
+    "H\u1ecd v\u00e0 t\u00ean",
+    "L\u1edbp",
+    "Gi\u1edd \u0111i\u1ec3m danh",
+    "\u0110\u1ed9 tin c\u1eady (%)",
+    "Tr\u1ea1ng th\u00e1i",
+]
+RANGE_HEADERS = [
+    "STT",
+    "MSSV",
+    "H\u1ecd v\u00e0 t\u00ean",
+    "L\u1edbp",
+    "Ng\u00e0y",
+    "Gi\u1edd \u0111i\u1ec3m danh",
+    "\u0110\u1ed9 tin c\u1eady (%)",
+    "Tr\u1ea1ng th\u00e1i",
+]
 
 
 def _style_sheet(ws, headers, data_rows, title):
@@ -53,6 +73,17 @@ def _style_sheet(ws, headers, data_rows, title):
         ws.column_dimensions[get_column_letter(col_idx)].width = max_len + 4
 
 
+def _save_workbook(wb, file_path):
+    try:
+        wb.save(file_path)
+        return file_path
+    except PermissionError:
+        base, ext = os.path.splitext(file_path)
+        fallback_path = f"{base}_{datetime.now():%H%M%S}{ext}"
+        wb.save(fallback_path)
+        return fallback_path
+
+
 def export_daily_attendance(target_date=None):
     """Xuat danh sach diem danh cua 1 ngay ra file Excel."""
     if target_date is None:
@@ -65,7 +96,7 @@ def export_daily_attendance(target_date=None):
     ws = wb.active
     ws.title = "DiemDanh"
 
-    headers = ["STT", "MSSV", "Ho va ten", "Lop", "Gio diem danh", "Do tin cay (%)", "Trang thai"]
+    headers = DAILY_HEADERS
     data_rows = []
     for i, r in enumerate(records, start=1):
         data_rows.append([
@@ -73,12 +104,12 @@ def export_daily_attendance(target_date=None):
             str(r["attendance_time"]), r["confidence"], r["status"]
         ])
 
-    title = f"BANG DIEM DANH NGAY {target_date.strftime('%d/%m/%Y')}"
+    title = f"B\u1ea2NG \u0110I\u1ec2M DANH NG\u00c0Y {target_date.strftime('%d/%m/%Y')}"
     _style_sheet(ws, headers, data_rows, title)
 
     file_name = f"DiemDanh_{target_date.strftime('%Y%m%d')}.xlsx"
     file_path = os.path.join(EXPORT_DIR, file_name)
-    wb.save(file_path)
+    file_path = _save_workbook(wb, file_path)
     print(f"[OK] Da xuat file Excel: {file_path} ({len(records)} sinh vien diem danh)")
     return file_path
 
@@ -92,7 +123,7 @@ def export_range_attendance(start_date, end_date):
     ws = wb.active
     ws.title = "DiemDanh"
 
-    headers = ["STT", "MSSV", "Ho va ten", "Lop", "Ngay", "Gio diem danh", "Do tin cay (%)", "Trang thai"]
+    headers = RANGE_HEADERS
     data_rows = []
     for i, r in enumerate(records, start=1):
         data_rows.append([
@@ -100,12 +131,15 @@ def export_range_attendance(start_date, end_date):
             str(r["attendance_date"]), str(r["attendance_time"]), r["confidence"], r["status"]
         ])
 
-    title = f"BAO CAO DIEM DANH TU {start_date.strftime('%d/%m/%Y')} DEN {end_date.strftime('%d/%m/%Y')}"
+    title = (
+        f"B\u00c1O C\u00c1O \u0110I\u1ec2M DANH T\u1eec {start_date.strftime('%d/%m/%Y')} "
+        f"\u0110\u1ebeN {end_date.strftime('%d/%m/%Y')}"
+    )
     _style_sheet(ws, headers, data_rows, title)
 
     file_name = f"BaoCao_{start_date.strftime('%Y%m%d')}_{end_date.strftime('%Y%m%d')}.xlsx"
     file_path = os.path.join(EXPORT_DIR, file_name)
-    wb.save(file_path)
+    file_path = _save_workbook(wb, file_path)
     print(f"[OK] Da xuat file Excel: {file_path} ({len(records)} luot diem danh)")
     return file_path
 
