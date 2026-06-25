@@ -72,7 +72,7 @@ def init_database():
                 attendance_date DATE NOT NULL,
                 attendance_time TIME NOT NULL,
                 confidence FLOAT,
-                status VARCHAR(20) DEFAULT 'Co mat',
+                status VARCHAR(20) DEFAULT 'Có mặt',
                 FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
                 UNIQUE KEY unique_attendance_per_day (student_id, attendance_date)
             ) ENGINE=InnoDB
@@ -177,9 +177,8 @@ def mark_attendance(student_id, confidence):
     """
     Ghi nhan diem danh cho 1 sinh vien tai thoi diem hien tai.
     Nho UNIQUE KEY (student_id, attendance_date) trong bang attendance,
-    neu sinh vien da diem danh trong ngay thi lan goi sau se khong
-    tao ban ghi trung (dung INSERT IGNORE).
-    Tra ve True neu ban ghi MOI duoc tao, False neu da diem danh roi.
+    neu sinh vien da diem danh trong ngay thi lan goi sau se cap nhat
+    attendance_time/confidence thanh lan diem danh moi nhat.
     """
     conn = get_connection()
     if not conn:
@@ -188,14 +187,17 @@ def mark_attendance(student_id, confidence):
         cursor = conn.cursor()
         now = datetime.now()
         cursor.execute(
-            """INSERT IGNORE INTO attendance
+            """INSERT INTO attendance
                (student_id, attendance_date, attendance_time, confidence, status)
-               VALUES (%s, %s, %s, %s, %s)""",
-            (student_id, now.date(), now.time().strftime("%H:%M:%S"), confidence, "Co mat")
+               VALUES (%s, %s, %s, %s, %s)
+               ON DUPLICATE KEY UPDATE
+                   attendance_time = VALUES(attendance_time),
+                   confidence = VALUES(confidence),
+                   status = VALUES(status)""",
+            (student_id, now.date(), now.time().strftime("%H:%M:%S"), confidence, "Có mặt")
         )
         conn.commit()
-        # cursor.rowcount = 1 neu vua insert thanh cong, = 0 neu bi IGNORE (da ton tai)
-        return cursor.rowcount > 0
+        return True
     except Error as e:
         print(f"[LOI] Khong the ghi diem danh: {e}")
         return False

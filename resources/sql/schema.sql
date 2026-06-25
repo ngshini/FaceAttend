@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS attendance (
     attendance_date DATE NOT NULL,              -- Ngay diem danh
     attendance_time TIME NOT NULL,              -- Gio diem danh
     confidence FLOAT,                           -- Do tin cay nhan dang (%)
-    status VARCHAR(20) DEFAULT 'Co mat',
+    status VARCHAR(20) DEFAULT 'Có mặt',
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
     UNIQUE KEY unique_attendance_per_day (student_id, attendance_date) -- Moi sinh vien chi diem danh 1 lan/ngay
 ) ENGINE=InnoDB;

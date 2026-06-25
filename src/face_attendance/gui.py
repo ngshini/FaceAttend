@@ -663,10 +663,28 @@ class FaceAttendanceApp(tk.Tk):
             "confidence": "Tương đồng LBPH",
             "status": "Trạng thái",
         }
+        widths = {
+            "code": 120,
+            "name": 250,
+            "class": 120,
+            "time": 140,
+            "confidence": 155,
+            "status": 120,
+        }
         for column in columns:
-            self.attendance_tree.heading(column, text=headings[column])
-            self.attendance_tree.column(column, width=145, anchor="center")
-        self.attendance_tree.column("name", width=240, anchor="w")
+            self.attendance_tree.heading(column, text=headings[column], anchor="center")
+            self.attendance_tree.column(
+                column,
+                width=widths[column],
+                minwidth=widths[column],
+                anchor="center",
+                stretch=False,
+            )
+        self.attendance_tree.column(
+            "name", width=widths["name"], minwidth=widths["name"], anchor="center", stretch=False
+        )
+        self.attendance_tree.bind("<Button-1>", self._prevent_tree_column_resize)
+        self.attendance_tree.bind("<B1-Motion>", self._prevent_tree_column_resize)
         self.attendance_tree.pack(fill="both", expand=True, padx=20, pady=(0, 20))
         return page
 
@@ -768,6 +786,11 @@ class FaceAttendanceApp(tk.Tk):
             row, "Mở thư mục dự án", lambda: self.open_folder(DATASET_DIR.parent.parent)
         ).pack(side="left", padx=12)
         return page
+
+    def _prevent_tree_column_resize(self, event):
+        if event.widget.identify_region(event.x, event.y) == "separator":
+            return "break"
+        return None
 
     def show_page(self, key):
         titles = {

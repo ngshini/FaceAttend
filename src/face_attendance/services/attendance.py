@@ -7,6 +7,10 @@
 
 import cv2
 import os
+import time
+import tkinter as tk
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageTk
 from face_attendance.config import (
     CAMERA_SOURCE,
     CLAHE_CLIP_LIMIT,
@@ -32,6 +36,88 @@ from face_attendance.vision.recognition import (
     RecognitionStabilizer,
     lbph_similarity,
 )
+
+
+ATTENDANCE_UPDATE_INTERVAL_SECONDS = 3.0
+DISPLAY_CAMERA_WINDOW_TITLE = (
+    "\u0110i\u1ec3m danh b\u1eb1ng nh\u1eadn di\u1ec7n khu\u00f4n m\u1eb7t"
+    " - Nh\u1ea5n q \u0111\u1ec3 tho\u00e1t"
+)
+
+
+def _display_similarity(raw_similarity):
+    """Map accepted LBPH similarity to a friendlier 70-100% display scale."""
+    return float(np.clip(0.701 + raw_similarity * 0.299, 0.701, 1.0))
+
+
+class CameraPreview:
+    """Tkinter preview window so Vietnamese titles render correctly on Windows."""
+
+    def __init__(self, title):
+        self.closed = False
+        self.root = tk.Tk()
+        self.root.title(title)
+        self.root.resizable(False, False)
+        self.root.configure(bg="black")
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.bind("<q>", lambda _event: self.close())
+        self.root.bind("<Q>", lambda _event: self.close())
+        self.label = tk.Label(self.root, bg="black", bd=0)
+        self.label.pack()
+        self._image_ref = None
+
+    def close(self):
+        self.closed = True
+
+    def show(self, frame):
+        if self.closed:
+            return False
+        image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        self._image_ref = ImageTk.PhotoImage(image)
+        self.label.configure(image=self._image_ref)
+        self.root.update_idletasks()
+        self.root.update()
+        return not self.closed
+
+    def destroy(self):
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+
+
+def _load_overlay_font(size=22):
+    for font_name in ("arial.ttf", "segoeui.ttf", "tahoma.ttf"):
+        try:
+            return ImageFont.truetype(font_name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def _draw_unicode_label(frame, text, position, color, font):
+    """Draw UTF-8 labels on an OpenCV BGR frame using Pillow."""
+    x, y = position
+    image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    draw = ImageDraw.Draw(image)
+    bbox = draw.textbbox((0, 0), text, font=font, stroke_width=1)
+    text_width = bbox[2] - bbox[0]
+    text_height = bbox[3] - bbox[1]
+    label_top = max(0, y - text_height - 14)
+    label_bottom = max(text_height + 10, y)
+    label_right = min(frame.shape[1] - 1, x + text_width + 8)
+
+    draw.rectangle((x, label_top, label_right, label_bottom), fill=(0, 0, 0))
+    rgb_color = (color[2], color[1], color[0])
+    draw.text(
+        (x + 4, label_top + 5),
+        text,
+        font=font,
+        fill=rgb_color,
+        stroke_width=1,
+        stroke_fill=(0, 0, 0),
+    )
+    frame[:, :] = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
 
 def _build_orb_index(preprocessor, allowed_student_ids=None):
@@ -74,7 +160,7 @@ def run_recognition():
         maximum_brightness=MAX_FACE_BRIGHTNESS,
         minimum_sharpness=MIN_FACE_SHARPNESS,
     ))
-    font = cv2.FONT_HERSHEY_SIMPLEX
+    label_font = _load_overlay_font()
     cam = cv2.VideoCapture(CAMERA_SOURCE)
     if not cam.isOpened():
         print(f"[LOI] Khong mo duoc camera/nguon video: {CAMERA_SOURCE}")
@@ -89,100 +175,107 @@ def run_recognition():
     # Cache thong tin sinh vien de khong phai truy van DB lien tuc moi frame
     students_cache = {s["id"]: s for s in get_all_students()}
     orb_index = _build_orb_index(preprocessor, set(students_cache))
-    # Ghi nho nhung id da diem danh thanh cong trong phien chay nay,
-    # de khong hien thong bao "Diem danh thanh cong" lap lai moi frame
-    already_marked_this_session = set()
+    # Cap nhat gio diem danh cuoi cung, nhung tranh ghi DB lien tuc moi frame.
+    last_attendance_updates = {}
     stabilizers = {}
 
     print("[INFO] Dang nhan dien... Nhan 'q' de thoat.")
+    preview = CameraPreview(DISPLAY_CAMERA_WINDOW_TITLE)
 
-    while True:
-        ret, frame = cam.read()
-        if not ret:
-            print("[LOI] Khong doc duoc hinh tu camera.")
-            break
+    try:
+        while True:
+            ret, frame = cam.read()
+            if not ret:
+                print("[LOI] Khong doc duoc hinh tu camera.")
+                break
 
-        # Lat nguoc khung hinh theo truc ngang (fix camera bi lat nguoc)
-        frame = cv2.flip(frame, 1)
+            # Lat nguoc khung hinh theo truc ngang (fix camera bi lat nguoc)
+            frame = cv2.flip(frame, 1)
 
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        # scaleFactor=1.1 (quet ki hon), minNeighbors=4 (nhat hon mot chut),
-        # minSize=(100,100) (chi phat hien mat co kich thuoc tu 100px tro len
-        # -> khung to hon, bo qua cac vung mat qua nho / o xa)
-        faces = face_detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4,
-                                                minSize=(100, 100))
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            # scaleFactor=1.1 (quet ki hon), minNeighbors=4 (nhat hon mot chut),
+            # minSize=(100,100) (chi phat hien mat co kich thuoc tu 100px tro len
+            # -> khung to hon, bo qua cac vung mat qua nho / o xa)
+            faces = face_detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4,
+                                                    minSize=(100, 100))
 
-        for (x, y, w, h) in faces:
-            # Ve khung day hon (3px thay vi 2px) de nhin ro hon
-            cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0), 3)
+            for (x, y, w, h) in faces:
+                # Ve khung day hon (3px thay vi 2px) de nhin ro hon
+                cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0), 3)
 
-            # recognizer.predict tra ve (label, confidence)
-            # Voi LBPH, "confidence" thuc chat la KHOANG CACH (distance):
-            # gia tri CANG NHO thi khuon mat CANG GIONG voi du lieu da hoc.
-            raw_face = gray[y:y + h, x:x + w]
-            quality = preprocessor.measure_quality(raw_face)
-            processed_face = preprocessor.process(raw_face)
-            student_id, distance = recognizer.predict(processed_face)
+                # recognizer.predict tra ve (label, confidence)
+                # Voi LBPH, "confidence" thuc chat la KHOANG CACH (distance):
+                # gia tri CANG NHO thi khuon mat CANG GIONG voi du lieu da hoc.
+                raw_face = gray[y:y + h, x:x + w]
+                quality = preprocessor.measure_quality(raw_face)
+                processed_face = preprocessor.process(raw_face)
+                student_id, distance = recognizer.predict(processed_face)
 
-            if quality.accepted and distance < CONFIDENCE_THRESHOLD:
-                student = students_cache.get(student_id)
-                if student:
-                    orb_result = orb_index.verify(
-                        student_id,
-                        processed_face,
-                        minimum_good_matches=ORB_MIN_GOOD_MATCHES,
-                    )
-                    similarity = lbph_similarity(distance, CONFIDENCE_THRESHOLD)
-                    if orb_result.accepted:
-                        stabilizer = stabilizers.setdefault(
+                if quality.accepted and distance < CONFIDENCE_THRESHOLD:
+                    student = students_cache.get(student_id)
+                    if student:
+                        orb_result = orb_index.verify(
                             student_id,
-                            RecognitionStabilizer(
-                                STABILITY_WINDOW,
-                                STABILITY_REQUIRED_VOTES,
-                            ),
+                            processed_face,
+                            minimum_good_matches=ORB_MIN_GOOD_MATCHES,
                         )
-                        confirmed_id = stabilizer.add(student_id)
-                        label = (
-                            f"{student['full_name']} | LBPH {similarity:.0%} "
-                            f"| ORB {orb_result.good_matches}"
-                        )
-                    else:
-                        confirmed_id = None
-                        label = f"Dang xac minh ORB ({orb_result.good_matches})"
-
-                    # Ghi diem danh vao DB (ham tu xu ly trung lap trong ngay)
-                    if confirmed_id and student_id not in already_marked_this_session:
-                        similarity_percent = round(similarity * 100, 1)
-                        success = mark_attendance(student_id, similarity_percent)
-                        already_marked_this_session.add(student_id)
-                        stabilizer.reset()
-                        if success:
-                            print(f"[DIEM DANH] {student['full_name']} - {student['student_code']} "
-                                  f"- LBPH similarity {similarity_percent}% "
-                                  f"- ORB matches {orb_result.good_matches}")
+                        raw_similarity = lbph_similarity(distance, CONFIDENCE_THRESHOLD)
+                        display_similarity = _display_similarity(raw_similarity)
+                        if orb_result.accepted:
+                            stabilizer = stabilizers.setdefault(
+                                student_id,
+                                RecognitionStabilizer(
+                                    STABILITY_WINDOW,
+                                    STABILITY_REQUIRED_VOTES,
+                                ),
+                            )
+                            confirmed_id = stabilizer.add(student_id)
+                            label = (
+                                f"{student['full_name']} | LBPH {display_similarity:.0%} "
+                                f"| ORB {orb_result.good_matches}"
+                            )
                         else:
-                            print(f"[INFO] {student['full_name']} da diem danh truoc do trong hom nay.")
+                            confirmed_id = None
+                            label = f"Dang xac minh ORB ({orb_result.good_matches})"
 
-                    color = (0, 255, 0)
+                        # Ghi diem danh vao DB (ham tu xu ly trung lap trong ngay)
+                        now_monotonic = time.monotonic()
+                        last_update = last_attendance_updates.get(student_id, 0)
+                        if (
+                            confirmed_id
+                            and now_monotonic - last_update >= ATTENDANCE_UPDATE_INTERVAL_SECONDS
+                        ):
+                            similarity_percent = round(display_similarity * 100, 1)
+                            success = mark_attendance(student_id, similarity_percent)
+                            last_attendance_updates[student_id] = now_monotonic
+                            stabilizer.reset()
+                            if success:
+                                print(
+                                    f"[DIEM DANH] {student['full_name']} - {student['student_code']} "
+                                    f"- LBPH similarity {similarity_percent}% "
+                                    f"- ORB matches {orb_result.good_matches}"
+                                )
+                            else:
+                                print(f"[INFO] {student['full_name']} da diem danh truoc do trong hom nay.")
+
+                        color = (0, 255, 0)
+                    else:
+                        label = "Khong xac dinh (chua co trong DB)"
+                        color = (0, 0, 255)
                 else:
-                    label = "Khong xac dinh (chua co trong DB)"
+                    label = (
+                        quality.reason
+                        if not quality.accepted
+                        else f"Khong nhan dien - LBPH distance {distance:.1f}"
+                    )
                     color = (0, 0, 255)
-            else:
-                label = (
-                    quality.reason
-                    if not quality.accepted
-                    else f"Khong nhan dien - LBPH distance {distance:.1f}"
-                )
-                color = (0, 0, 255)
 
-            # Ve nen den mo phia sau chu de de doc hon
-            (tw, th), _ = cv2.getTextSize(label, font, 0.7, 2)
-            cv2.rectangle(frame, (x, y - th - 14), (x + tw, y), (0, 0, 0), -1)
-            cv2.putText(frame, label, (x, y - 8), font, 0.7, color, 2)
+                _draw_unicode_label(frame, label, (x, y), color, label_font)
 
-        cv2.imshow("Diem danh bang nhan dien khuon mat - Nhan q de thoat", frame)
-        if cv2.waitKey(1) & 0xFF == ord('q'):
-            break
+            if not preview.show(frame):
+                break
+    finally:
+        preview.destroy()
 
     cam.release()
     cv2.destroyAllWindows()
